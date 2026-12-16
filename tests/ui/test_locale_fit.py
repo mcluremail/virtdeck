@@ -121,5 +121,6 @@ def test_i18n_parity():
     import pathlib
 
     sets = [set(json.loads(pathlib.Path(
-        f"virtdeck/ui/i18n/{lang}.json").read_text())) for lang in LOCALES[1:]]
+        f"virtdeck/ui/i18n/{lang}.json").read_text(encoding="utf-8")))
+        for lang in LOCALES[1:]]
     assert all(s == sets[0] for s in sets), "locales diverged by keys"
