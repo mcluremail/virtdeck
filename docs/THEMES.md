@@ -7,7 +7,15 @@ and may change; anything described here is stable for v1.
 
 > **Status:** contract v1, shipped in 3.0. A declarative JSON theme format
 > and a third-party theme import channel are planned **after** 3.0 (see
-> [Delivery channels](#delivery-channels)).
+> [Delivery channels](#8-delivery-channels)).
+>
+> The public plugin contract remains v1. The **theme engine v2**, shipped in
+> 3.1.0, adds token-derived QPalette, spacing/radius/type scales and system-font
+> scaling; it does not introduce a v2 plugin API. The September
+> [icon brief](ICON_DESIGN_BRIEF.md) is historical; the later
+> [pack specification](ICON_PACK_SPEC.md) describes artwork requirements.
+> Current runtime behavior is documented below and implemented in
+> `virtdeck/ui/theme.py` and `virtdeck/ui/icons.py`.
 
 ---
 
@@ -28,7 +36,7 @@ ThemePlugin.tokens() ─▶ validate ─▶ Color facade ─▶ QSS rebuild ─�
        │                                                        │
        ├─ icons()  (optional, partial icon override)            ├─ icons re-render
        ├─ extra_qss() (optional, appended verbatim)             ├─ charts recolor
-       └─ icon_size (optional, default 16)                      └─ listeners notified
+        └─ icon_size (optional, default 24)                      └─ listeners notified
 ```
 
 ## 2. ThemePlugin API
@@ -42,7 +50,7 @@ Defined in `virtdeck/plugins/base.py` as the `ThemePlugin` protocol:
 | `tokens` | yes | `tokens() -> dict[str, str]` | Full canonical token set (see §3). |
 | `extra_qss` | no | `extra_qss() -> str` | QSS appended verbatim after the built-in template (density tweaks, extra selectors). |
 | `icons` | no | `icons() -> dict[str, str] \| None` | Partial icon override: icon name → SVG source (see §6). |
-| `icon_size` | no | `int` property, default `16` | Base icon size in px; every icon scales from it (see §6). |
+| `icon_size` | no | `int` property, default `24` | Base size in px for scalable content views (see §6); compact controls stay fixed. |
 
 **Validation** (`theme.validate_tokens`):
 
@@ -50,7 +58,7 @@ Defined in `virtdeck/plugins/base.py` as the `ThemePlugin` protocol:
 * Every value must be a string matching `#[0-9a-fA-F]{6}` — six-digit hex
   only; no `#rgb`, no `rgba()`, no `transparent`.
 * Every key must be a canonical token name (§3) or a legacy alias (§4).
-* The mapping must cover **all 36** canonical tokens; missing names raise.
+* The mapping must cover **all 43** canonical tokens; missing names raise.
 * Violations raise `plugins.PluginError` and the theme is not activated.
 
 **Error isolation:** failures inside `icons()` or `extra_qss()` are logged
@@ -58,9 +66,9 @@ and ignored — the theme still activates with the built-in icons and template.
 A failure in `tokens()` aborts activation; at startup the saved theme id is
 re-tried and, if it fails, the app falls back to the built-in Light theme.
 
-## 3. Canonical token set (36)
+## 3. Canonical token set (43)
 
-The contract is exactly these 36 tokens. The reference column shows the
+The contract is exactly these 43 tokens. The reference column shows the
 built-in **Light** palette values — use them as an anchor when designing
 cohesive alternatives.
 
@@ -87,9 +95,9 @@ cohesive alternatives.
 | Token | Purpose | Light |
 | --- | --- | --- |
 | `TEXT` | Primary text | `#181c26` |
-| `TEXT_SEC` | Secondary text | `#6b7280` |
-| `TEXT_DIM` | Dim/hint text | `#9ca3af` |
-| `DISABLED` | Disabled text and controls | `#b0b8c4` |
+| `TEXT_SEC` | Secondary text | `#5f6774` |
+| `TEXT_DIM` | Dim/hint text | `#868a8f` |
+| `DISABLED` | Disabled text and controls | `#868a8f` |
 | `ON_ACCENT` | Text/strokes on saturated fills | `#ffffff` |
 
 ### Accent
@@ -105,17 +113,17 @@ cohesive alternatives.
 
 | Token | Purpose | Light |
 | --- | --- | --- |
-| `SUCCESS` | Positive status text/strokes | `#16a34a` |
+| `SUCCESS` | Positive status text/strokes | `#15803d` |
 | `SUCCESS_LIGHT` | Light green surface (toasts) | `#bbf7d0` |
-| `WARNING` | Warning strokes/borders | `#d97706` |
-| `WARNING_TEXT` | Dark amber hint text | `#b45309` |
-| `DANGER` | Error accent in text/frames | `#dc2626` |
+| `WARNING` | Warning strokes/borders | `#92600a` |
+| `WARNING_TEXT` | Dark amber hint text | `#92600a` |
+| `DANGER` | Error accent in text/frames | `#b91c1c` |
 | `DANGER_SOLID` | Saturated red: strict text, solid button | `#c0392b` |
 | `DANGER_SOLID_HOVER` | Hover of solid danger | `#e74c3c` |
 | `DANGER_SOLID_PRESSED` | Pressed of solid danger | `#a93226` |
-| `STATUS_OK` | Indicator dots/icons: ok | `#22c55e` |
-| `STATUS_WARN` | Indicator dots/icons: warning | `#f59e0b` |
-| `STATUS_ERR` | Indicator dots/icons: error | `#ef4444` |
+| `STATUS_OK` | Indicator dots/icons: ok | `#15803d` |
+| `STATUS_WARN` | Indicator dots/icons: warning | `#92600a` |
+| `STATUS_ERR` | Indicator dots/icons: error | `#b91c1c` |
 
 ### Rows and surfaces
 
@@ -188,7 +196,8 @@ themes do not use aliases.
    `reset_icons()` re-renders the icon cache.
 6. `extra_qss()` (exception-isolated) → the application QSS is rebuilt as
    `built-in template + extra_qss` and applied with `app.setStyleSheet`.
-7. `set_base_size(plugin.icon_size or 16)`.
+7. `set_base_size(plugin.icon_size or 24)`; `VIRTDECK_ICON_SIZE`, when set,
+   overrides this base and is clamped to 16–48 px.
 8. Charts (pyqtgraph) recolor via `apply_chart_colors`.
 9. Persist the id: `config.save_ui_state("theme", theme_id)` (skipped with
    `persist=False`, used at startup).
@@ -205,7 +214,7 @@ a partial `{name: svg_source}` dict; names not present fall back to the
 built-in set, recolored from theme tokens. Unknown names in the dict are
 ignored by consumers — overrides only take effect for names the app requests.
 
-**Built-in icon names** (51):
+**Built-in SVG icon names** (51):
 `add`, `about`, `app`, `acl`, `backup`, `clone`, `cluster`, `collapse`,
 `console`, `disk`, `download`, `expand`, `export`, `folder`, `group`,
 `ha`, `hardware`, `history`, `host`, `import`, `iso`, `lock`, `migrate`,
@@ -222,17 +231,21 @@ ignored by consumers — overrides only take effect for names the app requests.
 (verbatim), so a theme has full control over its own artwork. Inline SVG
 only — no external files are loaded. Since Д5 (S2, 2026-10-17) the color
 layer is part of the builtin set (token-driven, filled style) — no builtin
-theme ships overrides; the status dot next to an icon still follows the
-`STATUS_*` tokens, not the icon layer.
+theme ships SVG overrides. The bundled light/dark icon pack is loaded before
+theme overrides and built-in SVG fallback; Breeze Dark and Graphite select
+the dark variant, while System currently selects the light variant even when
+the OS color scheme resolves to dark. Its files live in
+`virtdeck/ui/icons_pack/`. An external pack can be selected with
+`VIRTDECK_ICON_PACK`. The status dot next to an icon follows the `STATUS_*`
+tokens, not the icon layer.
 
-**Sizing:** every icon is rendered at exactly `icon_size` px — no per-name
-down-scaling (owner decision 2026-09-15: "все иконки в 24px, ВСЕ"). The only
-exception is the branded `app` mark at 1.5×. All icon slots (tree, toolbar,
-toggle buttons) take their size from `icons.base_size()` and follow the
-active theme. The status dot overlaid by `get_icon(name, status)` scales from
-the template viewBox. The built-in Breeze/Breeze Dark themes ship an original
-24 px icon set covering the whole registry and set `icon_size = 24` —
-density is tuned through `extra_qss()`.
+**Sizing:** content views (tree, tabs, command palette) use the theme's
+`icon_size` base (24 px by default); `VIRTDECK_ICON_SIZE` is an experimental
+16–48 px override for those views. Compact controls and application chrome
+stay fixed at 24 px. The branded `app` mark is 1.5× the base. The status dot
+overlaid by `get_icon(name, status)` scales from the template viewBox.
+Breeze and Breeze Dark use the shared bundled pack; row density is tuned
+through `extra_qss()`.
 
 **Contrast:** every built-in theme keeps WCAG legibility for text:
 `TEXT`/`TEXT_SEC`/`STATUS_*`/`DANGER` >= 4.5:1 and `TEXT_DIM`/`DISABLED` >= 3.0:1
@@ -253,8 +266,8 @@ container's surface (card PANEL/RAISED), not the window background.
 | id | Name | Notes |
 | --- | --- | --- |
 | `light` | Light | Default; the reference palette of §3. |
-| `breeze` | Breeze | Exact KDE Breeze palette (values taken from KDE's LGPL-2.0-or-later scheme files as reference data); original 24 px icon set. |
-| `breeze_dark` | Breeze Dark | KDE Breeze Dark palette; 24 px icon set. |
+| `breeze` | Breeze | KDE Breeze palette (scheme files used as reference data); shared bundled light icon pack. |
+| `breeze_dark` | Breeze Dark | KDE Breeze Dark palette; shared bundled dark icon pack. |
 | `oxygen` | Oxygen | From KDE `Oxygen.colors`. |
 | `graphite` | Graphite | Neutral dark with steel accent. |
 | `system` | System | Follows the OS color scheme live (Qt `colorScheme` + `colorSchemeChanged` listener); reports active id `system`. |

@@ -20,7 +20,7 @@ VirtDeck speaks directly to the PVE API (port 8006) and to PBS (port 8007), and 
 - **Command palette (Ctrl+K)** — fuzzy search over every action; the palette and the tree context menu are built from one declarative registry; disabled actions explain themselves instead of disappearing
 - **Live tree filter (Ctrl+F)** — find a VM in a big park by name, VMID or node; parents of matches stay visible, the expansion state is restored when the filter is cleared
 - **Built-in noVNC console** for QEMU VMs + SPICE support
-- **Themes** — Light, exact KDE Breeze / Breeze Dark (brand-colored icons), Oxygen, Graphite, System; theme engine v2: native widgets, the type scale and ~50 brand icons follow the theme, the whole UI scales with your system font; plugin API in [docs/THEMES.md](docs/THEMES.md)
+- **Themes** — Light, KDE Breeze / Breeze Dark, Oxygen, Graphite, System; theme engine v2: native widgets, token-derived scales and a shared light/dark icon pack; the whole UI scales with your system font; plugin API in [docs/THEMES.md](docs/THEMES.md)
 - **Security by default** — user-bound API tokens in the system keyring, encrypted config export/import, per-host SSL trust and HTTP(S) proxy
 - **6 UI languages** — English, Russian, Arabic, Chinese, French, Spanish
 
@@ -61,7 +61,7 @@ See [CHANGELOG.md](CHANGELOG.md) for the full version history.
 
 - Python 3.10+ (for source install; not needed for Windows .zip or installer)
 - PySide6 (full package, incl. WebEngine — for the built-in noVNC console)
-- proxmoxer (Debian 12+/Ubuntu 23.04+ have `python3-proxmoxer`; older — via pip)
+- proxmoxer (installed from the configured VirtDeck package repository on supported Debian/Ubuntu/Fedora packages; pip for source installs)
 - requests / urllib3
 - pyqtgraph
 - keyring — system keyring access (KWallet / GNOME Keyring / Windows Credential Manager)
@@ -305,7 +305,9 @@ For a cluster, adding a single node is sufficient — others are discovered dyna
 
 For `.deb` package: `python3-pyside6`, `python3-proxmoxer`, `python3-requests`,
 `python3-urllib3`, `python3-pyqtgraph`, `python3-cryptography`, `python3-keyring`
-are available from Debian/Ubuntu repos. `python3-websockets` (noVNC console)
+are resolved from the configured distribution and VirtDeck repositories;
+the VirtDeck repository supplies `python3-pyside6`, including WebEngine.
+`python3-websockets` (noVNC console)
 and `virt-viewer` (remote-viewer console) are Recommends.
 
 The application is designed to run on the **system Python** and system
@@ -319,7 +321,7 @@ packages (no venv required): `./run` uses plain `python -m virtdeck`.
 | `virtdeck/main.py` | Application entry point |
 | `virtdeck/backend/` | API client package: workers, `RefreshCoordinator` (hard/soft refresh), event bus seed, unified PVE error parsing |
 | `virtdeck/backend/fleet.py` | Fleet Health API workers (per-cluster collection) |
-| `virtdeck/pbs/` | Proxmox Backup Server API client (ticket auth) and workers |
+| `virtdeck/pbs/` | Proxmox Backup Server client (API token or ticket auth), workers and task tracking |
 | `virtdeck/plugins/_pbs.py` | PBS plugin (dispatch by `cfg["type"] = "pbs"`) |
 | `virtdeck/domain/pbs.py` | PBS domain models (datastores, snapshots, jobs) |
 | `virtdeck/domain/backup_coverage.py` | Backup compliance matching engine (vzdump job semantics, pure domain) |
@@ -355,9 +357,23 @@ packages (no venv required): `./run` uses plain `python -m virtdeck`.
 | `packaging/virtdeck-win.spec` | PyInstaller spec for Windows build |
 | `packaging/virtdeck-installer.nsi` | NSIS multilingual installer script |
 | `.github/workflows/ci.yml` | CI: ruff lint + pytest on PR/push (Python 3.10–3.14); release doc consistency checks |
+| `.github/workflows/qt-next.yml` | Manual experimental PySide6 6.12.1 probes outside the supported dependency range |
 | `.github/workflows/release.yml` | Release: build deb/rpm/zip/installer, create GitHub release |
 | `docs/DEV_PROCESS.md` | Development methodology (workflow, gates, coding rules) |
 | `docs/AUDIT_PROCESS.md` | Code audit methodology + audit reports |
+
+## Documentation
+
+Start with the [documentation index](docs/README.md) for current guides,
+plans, design specifications and the history of audits and fixes.
+[ARCHITECTURE.md](ARCHITECTURE.md) describes implemented components and
+separates them from future server features. [ROADMAP.md](ROADMAP.md) tracks
+planned work; [CHANGELOG.md](CHANGELOG.md) records what shipped.
+
+CI configuration and its latest result are separate: the configured test
+matrix does not imply a successful run on every platform. See
+[development checks](docs/DEV_PROCESS.md#что-проверяет-ci) for the supported
+Qt matrix, locked dependencies and experimental probes.
 
 ## Language switching
 
