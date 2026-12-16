@@ -202,5 +202,16 @@ requirements совпадали; fedora/43 и fedora/44).
 
 ## История
 
+- v3.1.3 (2026-12-16): все сборки, публикация apt/rpm и четыре install smoke
+  прошли в [run 49879172897](https://github.com/mcluremail/virtdeck/actions/runs/49879172897).
+  Для Debian Bookworm вместе с setuptools ≥77 необходим `packaging>=24.2`
+  (SPDX license metadata). Повторный выпуск после исправления workflow запускали
+  `gh workflow run release.yml --ref main -f version=3.1.3 -R mcluremail/virtdeck`;
+  version передаётся без `v`, action создания Release получает явный `tag_name`.
+  Тег сохранён на `44bbb01`, артефакты собраны из `0abed4a`; код приложения
+  между ними не менялся. При повторе опубликованного релиза необходимо заново
+  сверить checksums и подписи; повторная сборка может изменить байты артефактов.
+  Семь артефактов и checksums подписаны, сайт развёрнут и проверен по HTTPS;
+  исходники сайта сохранены в `/home/taurus/virtdeck-site/` на сервере.
 - v2.13.0 (2026-09-10): первый релиз по этой процедуре; выявленный промах —
   README остался на v2.11.3 после v2.12.0 (процедура введена постфактум).
