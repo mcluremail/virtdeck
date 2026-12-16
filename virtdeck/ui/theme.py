@@ -7,6 +7,7 @@ Terminus preferred; Windows/macOS get system substitutes).
 import logging
 import os
 import re
+from pathlib import Path
 
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer
 from PySide6.QtGui import QFont, QFontDatabase
@@ -491,7 +492,7 @@ def _apply_palette() -> None:
 
 
 # ── Checkbox SVG indicator paths ──
-_CHECK_DIR = os.path.dirname(os.path.abspath(__file__))
+_CHECK_DIR = Path(__file__).resolve().parent.as_posix()
 _CHECK_ON  = _CHECK_DIR + "/checkbox-checked.svg"
 _CHECK_OFF = _CHECK_DIR + "/checkbox-unchecked.svg"
 
@@ -928,7 +929,7 @@ def _build_qss() -> str:
         width: 20px;
     }}
     QComboBox::down-arrow {{
-        image: url({_CHECK_DIR}/arrow-down.svg);
+        image: url("{_CHECK_DIR}/arrow-down.svg");
         width: 10px;
         height: 8px;
     }}
@@ -995,13 +996,13 @@ def _build_qss() -> str:
         border-color: {Color.ACCENT};
     }}
     QCheckBox::indicator:checked {{
-        image: url({_CHECK_ON});
+        image: url("{_CHECK_ON}");
     }}
     QCheckBox::indicator:unchecked {{
-        image: url({_CHECK_OFF});
+        image: url("{_CHECK_OFF}");
     }}
     QCheckBox::indicator:indeterminate {{
-        image: url({_CHECK_OFF});
+        image: url("{_CHECK_OFF}");
     }}
 
     /* ── SpinBox ── */
@@ -1038,12 +1039,12 @@ def _build_qss() -> str:
         background: {Color.ACCENT_PRESSED};
     }}
     QSpinBox::up-arrow {{
-        image: url({_CHECK_DIR}/arrow-up.svg);
+        image: url("{_CHECK_DIR}/arrow-up.svg");
         width: 10px;
         height: 8px;
     }}
     QSpinBox::down-arrow {{
-        image: url({_CHECK_DIR}/arrow-down.svg);
+        image: url("{_CHECK_DIR}/arrow-down.svg");
         width: 10px;
         height: 8px;
     }}

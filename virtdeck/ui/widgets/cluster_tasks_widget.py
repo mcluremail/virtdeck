@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLineEdit,
     QProgressBar,
+    QSizePolicy,
     QStackedLayout,
     QTableWidget,
     QTableWidgetItem,
@@ -184,13 +185,13 @@ class ClusterTasksWidget(QWidget):
         self._filter_input = QLineEdit()
         self._filter_input.setPlaceholderText(tr("Filter..."))
         self._filter_input.setClearButtonEnabled(True)
-        self._filter_input.setMaximumWidth(200)
+        self._filter_input.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
         self._filter_input.textChanged.connect(self._apply_filter)
         filter_bar.addWidget(self._filter_input)
 
         self._status_filter = QComboBox()
-        # ru "Running" is wider than the default 90px — clipped when collapsed
-        self._status_filter.setMaximumWidth(140)
+        # Follow the translated content and platform font metrics.
+        self._status_filter.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
         self._status_filter.addItem(tr("All"), "all")
         self._status_filter.addItem(tr("OK"), "OK")
         self._status_filter.addItem(tr("Errors"), "error")

@@ -77,7 +77,7 @@ class AboutDialog(QDialog):
         btn_layout = QHBoxLayout()
         btn_layout.addStretch()
         close_btn = QPushButton(tr("Close"))
-        close_btn.setFixedWidth(100)
+        close_btn.setMinimumWidth(100)
         close_btn.clicked.connect(self.accept)
         btn_layout.addWidget(close_btn)
         layout.addLayout(btn_layout)

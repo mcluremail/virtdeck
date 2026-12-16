@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Let the About close button and task filters fit translated text with Windows font metrics; normalize Qt stylesheet SVG paths on Windows.
+
 **Bug fixes**
 - ISO uploads stream the complete file with a known Content-Length and bounded memory use; files larger than 256 KiB are no longer truncated by the multipart reader.
 - Python wheel and source distributions include the SVG brand assets required to open the main window. CI checks the installed wheel outside the source checkout.
@@ -10,7 +12,7 @@
 - Windows bundles include the icon pack and noVNC resources and use the current PyInstaller spec format.
 
 **Compatibility**
-- Refresh the dependency lock and test PySide6 6.11.3 on Linux and Windows with Python 3.10–3.14. Keep `<6.12`: the experimental 6.12.1 matrix found a SIGSEGV during repeated theme tests on Linux/Python 3.13 despite a passing full suite.
+- Refresh the dependency lock and test PySide6 6.11.3 on Linux and Windows with Python 3.10–3.14. Keep `<6.12`: experimental 6.12.1 probes found a SIGSEGV during repeated theme tests on Linux/Python 3.13 despite a passing full suite; these probes run manually and do not block supported CI.
 - Add build and resource smoke checks for Debian 12/13, Ubuntu 24.04/26.04, Fedora 43/44 and the Windows bundle; these checks do not publish packages.
 - Use SPDX license metadata supported by modern setuptools and the Qt alignment enum overload.
 

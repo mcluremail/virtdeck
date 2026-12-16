@@ -1,0 +1,45 @@
+name: Experimental Qt compatibility
+
+# Manual probes only. PySide6 6.12.1 is outside the supported dependency range:
+# it segfaulted during repeated theme changes on Linux/Python 3.13.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Experimental PySide6 6.12.1 (${{ matrix.os }}, Python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    continue-on-error: true
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.10', '3.11', '3.12', '3.13', '3.14']
+        os: [ubuntu-24.04, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install Linux Qt libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libegl1 libgl1
+      - run: python -m pip install -e '.[dev,novnc]'
+      - run: python -m pip install 'PySide6==6.12.1'
+      - name: Run full suite and repeated Qt teardown probe
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python -m pytest -q --junitxml=experimental-results.xml
+          python scripts/check_qt_teardown.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: experimental-qt-${{ matrix.os }}-py${{ matrix.python-version }}
+          path: experimental-results.xml
+

@@ -10,7 +10,7 @@ is recorded, never an exception; other sources stay usable).
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 
 import pytest
 
@@ -21,7 +21,10 @@ from virtdeck.fleet.pbs_source import collect_pbs_last_backups, server_key
 
 def snap(btype: str, bid: str, t: int, verify: str = "ok") -> PbsSnapshot:
     return PbsSnapshot(store="main", backup_type=btype, backup_id=bid,
-                       backup_time=datetime.fromtimestamp(t), verify=verify)
+                       # Windows mktime cannot round-trip naive dates near
+                       # the epoch in every local timezone. PBS uses Unix time.
+                       backup_time=datetime.fromtimestamp(t, timezone.utc),
+                       verify=verify)
 
 
 class StubProvider:
