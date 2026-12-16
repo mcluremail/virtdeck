@@ -5,6 +5,14 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version to build when dispatching from a branch'
+        required: false
+        type: string
+
+env:
+  RELEASE_VERSION: ${{ inputs.version || github.ref_name }}
 
 jobs:
   build-python:
@@ -32,10 +40,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Sync version (tag, else pyproject)
         run: |
-          case "${GITHUB_REF_NAME}" in
-            v*) version="${GITHUB_REF_NAME#v}" ;;
-            *)  version=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml) ;;
-          esac
+          version="${RELEASE_VERSION#v}"
+          [ -n "$version" ] || version=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)
           sed -i "1s/.*/virtdeck (${version}-1) unstable; urgency=medium/" debian/changelog
       - name: Install build deps
         run: |
@@ -44,7 +50,7 @@ jobs:
             python3-all python3-setuptools python3-requests \
             python3-pyqtgraph python3-cryptography python3-pip \
             pybuild-plugin-pyproject
-          pip3 install --ignore-installed 'setuptools>=77' 'PySide6<6.12' --break-system-packages
+          pip3 install --ignore-installed 'setuptools>=77' 'packaging>=24.2' 'PySide6<6.12' --break-system-packages
       - name: Build .deb
         run: dpkg-buildpackage -b --no-sign
       - name: Copy .deb
@@ -78,10 +84,8 @@ jobs:
       - name: Build .rpm
         run: |
           mkdir -p /tmp/rpmbuild/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
-          case "${GITHUB_REF_NAME}" in
-            v*) version="${GITHUB_REF_NAME#v}" ;;
-            *)  version=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml) ;;
-          esac
+          version="${RELEASE_VERSION#v}"
+          [ -n "$version" ] || version=$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)
           sed -i "s/Version:.*/Version: ${version}/" virtdeck.spec
           # create source tarball from checkout
           tar czf /tmp/rpmbuild/SOURCES/virtdeck-${version}.tar.gz \
@@ -146,7 +150,7 @@ jobs:
       - name: Build installer with NSIS
         shell: pwsh
         run: |
-          $version = "${{ github.ref_name }}".TrimStart("v")
+          $version = "${env:RELEASE_VERSION}".TrimStart("v")
           if ($version -notmatch '^\d') {
             # not a tag run — take the version from pyproject.toml
             $version = (Select-String -Path pyproject.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
@@ -162,7 +166,7 @@ jobs:
       - name: Rename installer
         shell: pwsh
         run: |
-          $version = "${{ github.ref_name }}".TrimStart("v")
+          $version = "${env:RELEASE_VERSION}".TrimStart("v")
           Move-Item packaging/virtdeck-setup.exe "virtdeck-${version}-setup.exe" -Force
       - uses: actions/upload-artifact@v4
         with:
@@ -213,7 +217,7 @@ jobs:
           echo "the server regenerates and signs the indexes automatically"
       - name: Wait until the server publishes this exact build
         env:
-          REF: ${{ github.ref_name }}
+          REF: ${{ env.RELEASE_VERSION }}
         run: |
           version="${REF#v}"
           deb_sha=$(sha256sum upload/virtdeck_*.deb | cut -d' ' -f1)
@@ -313,7 +317,7 @@ jobs:
 
   create-release:
     name: Create GitHub Release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.version != ''
     needs: [build-python, build-deb, build-rpm, build-windows, build-windows-installer, smoke-packages]
     runs-on: ubuntu-latest
     permissions:
@@ -331,9 +335,9 @@ jobs:
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
-          name: VirtDeck ${{ github.ref_name }}
+          name: VirtDeck ${{ env.RELEASE_VERSION }}
           body: |
-            ## VirtDeck ${{ github.ref_name }}
+            ## VirtDeck ${{ env.RELEASE_VERSION }}
 
             ### What changed
 
