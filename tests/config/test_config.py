@@ -243,6 +243,7 @@ class TestLegacyDirMigration:
         legacy.mkdir(parents=True)
         (legacy / "config.sqlite").write_bytes(b"old-db")
         monkeypatch.setenv("XDG_CONFIG_HOME", str(base))
+        monkeypatch.setenv("APPDATA", str(base))
 
         d = config._config_dir()
         assert d == str(base / "virtdeck")
@@ -254,6 +255,7 @@ class TestLegacyDirMigration:
         (base / "pve-center").mkdir(parents=True)
         (base / "virtdeck").mkdir(parents=True)
         monkeypatch.setenv("XDG_CONFIG_HOME", str(base))
+        monkeypatch.setenv("APPDATA", str(base))
 
         config._config_dir()
         assert (base / "pve-center").exists()  # left untouched
@@ -262,6 +264,7 @@ class TestLegacyDirMigration:
         base = tmp_path / "xdg"
         base.mkdir(parents=True)
         monkeypatch.setenv("XDG_CONFIG_HOME", str(base))
+        monkeypatch.setenv("APPDATA", str(base))
         config._config_dir()
         assert (base / "virtdeck").exists()
 

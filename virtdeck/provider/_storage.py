@@ -14,6 +14,7 @@ from ._errors import (
     describe_anyevent,
     from_exception,
 )
+from ._multipart import MultipartUpload
 from ._session import ProxmoxSession, _q
 
 
@@ -70,74 +71,23 @@ class StorageAPI:
                     progress_callback=None) -> str:
         """POST /nodes/{node}/storage/{storage}/upload (multipart).
 
-        Uses raw requests because proxmoxer doesn't support multipart upload.
+        Streams multipart data because requests' files= buffers the whole file.
         Returns UPID string on success.
         """
         file_name = os.path.basename(file_path)
-        file_size = os.path.getsize(file_path)
         url = (
             f"{self._s.base_url}/nodes/{_q(node)}/storage/{_q(storage)}/upload"
         )
         headers = {"Authorization": self._s.auth_header}
 
-        class _ProgressReader:
-            def __init__(self, fp, total, cb):
-                self._fp = fp
-                self._total = total
-                self._sent = 0
-                self._cb = cb
-                self._last_pct = -1
-
-            def read(self, size=-1):
-                if not size or size < 0:
-                    # cap negative/whole-file reads: a caller asking for
-                    # everything must not pull the entire ISO into RAM
-                    size = 262144
-                chunk = self._fp.read(size)
-                if chunk:
-                    self._sent += len(chunk)
-                    pct = int(self._sent * 100 / self._total) if self._total else 0
-                    if pct != self._last_pct:
-                        self._last_pct = pct
-                        if self._cb:
-                            self._cb(pct)
-                return chunk
-
-            def __iter__(self):
-                return self
-
-            def __next__(self):
-                chunk = self._fp.read(8192)
-                if not chunk:
-                    raise StopIteration
-                self._sent += len(chunk)
-                pct = int(self._sent * 100 / self._total) if self._total else 0
-                if pct != self._last_pct:
-                    self._last_pct = pct
-                    if self._cb:
-                        self._cb(pct)
-                return chunk
-
-            def close(self):
-                self._fp.close()
-
-            def seek(self, pos, whence=0):
-                return self._fp.seek(pos, whence)
-
-            def tell(self):
-                return self._fp.tell()
-
-            def fileno(self):
-                return self._fp.fileno()
-
         import requests
+
         with open(file_path, "rb") as fp:
-            wrapper = _ProgressReader(fp, file_size, progress_callback)
-            files = {"filename": (file_name, wrapper, "application/octet-stream")}
-            data = {"content": content_type}
+            data = MultipartUpload(fp, file_name, content_type, progress_callback)
+            headers["Content-Type"] = data.content_type
             try:
                 resp = requests.post(
-                    url, headers=headers, data=data, files=files,
+                    url, headers=headers, data=data,
                     verify=self._s.verify, timeout=timeout,
                     allow_redirects=False, proxies=self._s.request_proxies,
                 )

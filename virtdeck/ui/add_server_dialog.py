@@ -358,8 +358,9 @@ class AddServerDialog(QDialog):
         self._set_status(tr("Connecting and creating token..."), Color.TEXT_SEC)
 
         worker = TokenCreationWorker(host, user, password,
-                                     trust_ssl=self.trust_ssl_cb.isChecked(),
-                                     proxy=self.proxy_input.text().strip() or None)
+                                      trust_ssl=self.trust_ssl_cb.isChecked(),
+                                      proxy=self.proxy_input.text().strip() or None,
+                                      port=int(self.port_input.text().strip()))
         self._active_workers.add(worker)
         worker.signals.token_ready.connect(self._on_token_ready)
         worker.signals.token_error.connect(self._on_token_error)
@@ -436,6 +437,7 @@ class AddServerDialog(QDialog):
         cfg = {
             "name": name,
             "host": host,
+            "port": int(self.port_input.text().strip() or "8006"),
             "user": self._token_data["user"],
             "token_name": self._token_data["token_name"],
             "token_value": self._token_data["token_value"],

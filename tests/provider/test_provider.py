@@ -1274,27 +1274,46 @@ class TestStorageUploadErrors:
         with pytest.raises(ProxmoxApiError, match="unexpected upload response"):
             self._upload(api, monkeypatch, resp, tmp_path=tmp_path)
 
-    def test_read_capped_no_whole_file_in_ram(self, api, monkeypatch, tmp_path):
-        # D4/R5: a read(-1) caller must not pull the whole file into memory
+    @pytest.mark.parametrize("size", [0, 262143, 262144, 1048576])
+    def test_multipart_stream_preserves_file(self, api, monkeypatch, tmp_path, size):
+        from email.parser import BytesParser
+        from email.policy import default
+
         import requests as requests_mod
+
         f = tmp_path / "big.iso"
-        f.write_bytes(b"\0" * (1024 * 1024))
-        sizes = []
+        content = bytes(range(256)) * (size // 256) + b"x" * (size % 256)
+        f.write_bytes(content)
+        progress = []
 
         def reading_post(url, **kwargs):
-            wrapper = kwargs["files"]["filename"][1]
-            while True:
-                chunk = wrapper.read(-1)
-                if not chunk:
-                    break
-                sizes.append(len(chunk))
+            prepared = requests_mod.Request("POST", url, **{
+                k: kwargs[k] for k in ("headers", "data")
+            }).prepare()
+            # requests must retain a stream and a known Content-Length.
+            assert not isinstance(prepared.body, bytes)
+            chunks = []
+            for chunk in prepared.body:
+                assert len(chunk) <= 65536
+                chunks.append(chunk)
+            body = b"".join(chunks)
+            assert int(prepared.headers["Content-Length"]) == len(body)
+            assert "Transfer-Encoding" not in prepared.headers
+            message = BytesParser(policy=default).parsebytes(
+                ("Content-Type: " + prepared.headers["Content-Type"] + "\r\n\r\n").encode()
+                + body)
+            parts = list(message.iter_parts())
+            assert parts[0].get_payload(decode=True) == b"iso"
+            assert parts[1].get_filename() == "big.iso"
+            assert parts[1].get_payload(decode=True) == content
             return self._resp(ok=True, status=200, body={"data": "UPID:x"})
 
         monkeypatch.setattr(requests_mod, "post", reading_post)
-        upid = api.upload_file("n1", "local", "iso", str(f))
+        upid = api.upload_file("n1", "local", "iso", str(f),
+                               progress_callback=progress.append)
         assert upid == "UPID:x"
-        assert sizes and max(sizes) <= 262144
-        assert sum(sizes) == 1024 * 1024  # the file is streamed fully
+        assert progress == sorted(set(progress))
+        assert progress[-1] == 100
 
 
 class TestPoolAPI:

@@ -44,7 +44,7 @@ jobs:
             python3-all python3-setuptools python3-requests \
             python3-pyqtgraph python3-cryptography python3-pip \
             pybuild-plugin-pyproject
-          pip3 install PySide6 --break-system-packages
+          pip3 install --upgrade 'setuptools>=77' 'PySide6!=6.12.0' --break-system-packages
       - name: Build .deb
         run: dpkg-buildpackage -b --no-sign
       - name: Copy .deb
@@ -74,7 +74,7 @@ jobs:
           dnf install -y -q rpm-build python3-devel python3-setuptools \
             python3-pip python3-wheel python3-requests \
             python3-pyqtgraph python3-cryptography
-          pip3 install PySide6 --break-system-packages
+          pip3 install --upgrade 'setuptools>=77' 'PySide6!=6.12.0' --break-system-packages
       - name: Build .rpm
         run: |
           mkdir -p /tmp/rpmbuild/{BUILD,RPMS,SOURCES,SPECS,SRPMS}

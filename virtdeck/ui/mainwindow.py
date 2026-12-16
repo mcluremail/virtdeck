@@ -1588,6 +1588,7 @@ class MainWindow(QMainWindow):
         dialog.setWindowTitle(tr("Refresh token — {}").format(host_name))
         dialog.host_input.setText(cfg.get("host", ""))
         dialog.host_input.setEnabled(False)
+        dialog.port_input.setText(str(cfg.get("port") or 8006))
         dialog.user_input.setText(cfg.get("user", "root@pam"))
         dialog.trust_ssl_cb.setChecked(bool(cfg.get("trust_ssl", False)))
         dialog.proxy_input.setText(str(cfg.get("proxy") or ""))
@@ -1599,7 +1600,7 @@ class MainWindow(QMainWindow):
             # Stage 5.1.2 §6: the dialog output must not REBUILD the
             # connection from a short field list — start from the current
             # cfg and override only what the dialog actually collected.
-            # This preserves conn_id, skip, group, type, port, proxy and
+            # This preserves conn_id, skip, group, type and
             # any other option the dialog does not carry.
             merged = dict(self.nodes_cfg[idx])
             for k, v in new_cfg.items():

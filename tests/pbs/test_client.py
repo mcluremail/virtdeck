@@ -124,6 +124,26 @@ class TestAuth:
         c = PbsClient({**_CFG, "trust_ssl": True})
         assert c._http.verify is False
 
+    def test_api_token_uses_header_without_ticket_or_csrf(self):
+        s = FakeSession([FakeResponse(200, data=[]), FakeResponse(200, data="UPID:x")])
+        c = make_client(s, {**_CFG, "user": "operator@pbs!virtdeck"})
+        assert c.datastores() == []
+        assert c.run_job("sync", "j1") == "UPID:x"
+        assert len(s.calls) == 2
+        for _method, url, kwargs in s.calls:
+            assert "/access/ticket" not in url
+            assert kwargs["headers"] == {
+                "Authorization": "PBSAPIToken operator@pbs!virtdeck:secret"}
+            assert kwargs["cookies"] == {}
+
+    def test_api_token_401_is_not_retried_or_exchanged_for_ticket(self):
+        s = FakeSession([FakeResponse(401)])
+        c = make_client(s, {**_CFG, "user": "operator@pbs!virtdeck"})
+        with pytest.raises(PbsError) as exc:
+            c.datastores()
+        assert exc.value.status_code == 401
+        assert len(s.calls) == 1
+
     # --- audit 6.3.2b D11: non-JSON body on HTTP 200 must not leak a
     # raw ValueError through the login contract -------------------------
 
@@ -284,7 +304,35 @@ class TestConnectionErrors:
     def test_non_json_response(self):
         s = FakeSession([ticket_response(), FakeResponse(200, raw="<html>")])
         c = make_client(s)
-        assert c.get("/version") is None
+        with pytest.raises(PbsError, match="unparseable response"):
+            c.get("/version")
+
+    @pytest.mark.parametrize("payload", [None, [], [1], "invalid", True])
+    def test_wrong_response_envelope_is_a_pbs_error(self, payload):
+        response = FakeResponse()
+        response.json = lambda: payload
+        s = FakeSession([ticket_response(), response])
+        with pytest.raises(PbsError, match="unexpected response"):
+            make_client(s).datastores()
+
+    @pytest.mark.parametrize("data", [None, {}, "invalid", [1]])
+    def test_invalid_datastore_list_is_not_empty(self, data):
+        s = FakeSession([ticket_response(), FakeResponse(200, data=data)])
+        with pytest.raises(PbsError, match="unexpected list"):
+            make_client(s).datastores()
+
+    def test_real_empty_datastore_list_is_allowed(self):
+        s = FakeSession([ticket_response(), FakeResponse(200, data=[])])
+        assert make_client(s).datastores() == []
+
+    @pytest.mark.parametrize("payload", [[], "invalid", None])
+    def test_non_object_error_body_keeps_http_status(self, payload):
+        response = FakeResponse(403)
+        response.json = lambda: payload
+        s = FakeSession([ticket_response(), response])
+        with pytest.raises(PbsError) as exc:
+            make_client(s).datastores()
+        assert exc.value.status_code == 403
 
 
 # ── audit 6.3.3 D16: honest task start + task status tracking ──────────
@@ -303,6 +351,23 @@ class TestTaskStart:
         s = FakeSession([FakeResponse(200, data="UPID:pbs:1:2:3:syncjob:j1:root@pam")])
         c = _with_ticket(make_client(s))
         assert c.run_job("sync", "j1") == "UPID:pbs:1:2:3:syncjob:j1:root@pam"
+
+    @pytest.mark.parametrize("token_auth", [False, True])
+    def test_first_start_transport_failure_is_unknown(self, token_auth):
+        cfg = {**_CFG, "user": "operator@pbs!virtdeck"} if token_auth else _CFG
+        responses = [] if token_auth else [ticket_response()]
+        responses.append(requests.exceptions.Timeout("too slow"))
+        s = FakeSession(responses)
+        with pytest.raises(PbsError, match="outcome unknown"):
+            make_client(s, cfg).run_job("sync", "j1")
+        assert sum("/run" in url for _, url, _ in s.calls) == 1
+
+    def test_html_start_response_is_unknown_without_retry(self):
+        s = FakeSession([ticket_response(), FakeResponse(200, raw="<html>secret</html>")])
+        with pytest.raises(PbsError, match="outcome unknown") as exc:
+            make_client(s).run_job("sync", "j1")
+        assert "secret" not in str(exc.value)
+        assert sum("/run" in url for _, url, _ in s.calls) == 1
 
     def test_run_job_null_data_is_outcome_unknown(self):
         # degraded 200 (data:null): the server may have accepted the

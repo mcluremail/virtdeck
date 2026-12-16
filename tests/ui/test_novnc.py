@@ -19,6 +19,12 @@ requires_websockets = pytest.mark.skipif(
 
 
 class TestBuildWsUrl:
+    def test_custom_api_port_is_distinct_from_vnc_port(self):
+        url = NoVncWorker.build_ws_url("pve.host", "n1", 100, "qemu", 5900, "T",
+                                       api_port=8443)
+        assert url.startswith("wss://pve.host:8443/api2/json/")
+        assert "?port=5900&vncticket=T" in url
+
     def test_qemu_path_and_port(self):
         url = NoVncWorker.build_ws_url("pve.host", "n1", 100, "qemu", 5900, "TICKET")
         assert url == ("wss://pve.host:8006/api2/json/nodes/n1/qemu/100/"

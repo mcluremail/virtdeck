@@ -181,7 +181,7 @@ class CommandPalette(QDialog):
             elif spec.dangerous:
                 item.setForeground(0, QBrush(QColor(Color.DANGER)))
             if spec.shortcut:
-                item.setTextAlignment(1, int(Qt.AlignRight | Qt.AlignVCenter))
+                item.setTextAlignment(1, Qt.AlignRight | Qt.AlignVCenter)
                 item.setForeground(1, QBrush(QColor(Color.TEXT_SEC)))
             self._list.addTopLevelItem(item)
         if specs:

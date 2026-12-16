@@ -12,6 +12,8 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
+
 from virtdeck.ui.api import metrics as m
 
 _CFG = {"host": "10.0.0.1", "user": "u@pam", "token_name": "t",
@@ -67,7 +69,30 @@ def _collect(signal, worker):
 def _vm(vmid):
     return SimpleNamespace(vmid=vmid, node="n1", name=f"vm{vmid}",
                            vm_type=SimpleNamespace(value="qemu"),
-                           host_name="h1")
+                            host_name="h1")
+
+
+@pytest.mark.parametrize("factory", [
+    lambda cfg: m.StorageContentListWorker(cfg, "n1", "local", "iso"),
+    lambda cfg: m.StorageBackupWorker(cfg, "n1", "local"),
+    lambda cfg: m.HostNetworkWorker(cfg, "n1"),
+    lambda cfg: m.HostServicesWorker(cfg, "n1"),
+    lambda cfg: m.HostDisksWorker(cfg, "n1"),
+    lambda cfg: m.HostSnapshotsWorker(cfg, "n1", [_vm(100)]),
+    lambda cfg: m.StorageDisksWorker(cfg, "n1", "local", [_vm(100)]),
+    lambda cfg: m.HealthCheckWorker(cfg, "n1"),
+])
+def test_raw_workers_use_configured_api_port(monkeypatch, factory):
+    urls = []
+
+    def handler(url):
+        urls.append(url)
+        return _Resp([])
+
+    _install(monkeypatch, handler)
+    factory({**_CFG, "port": 8443}).run()
+    assert urls
+    assert all(url.startswith("https://10.0.0.1:8443/api2/json/") for url in urls)
 
 
 # ----------------------------------------------------------------------

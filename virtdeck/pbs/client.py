@@ -1,9 +1,8 @@
 """PbsClient — REST client for Proxmox Backup Server (B17 stage 2).
 
 PBS serves its API on port 8007 under ``/api2/json``. Authentication uses
-a ticket obtained via ``POST /access/ticket`` (username ``user@realm`` or
-``user@pbs!tokenid`` plus password/token secret); subsequent requests carry
-the ``PBSAuthCookie`` cookie and the ``CSRFPreventionToken`` header.
+a ticket obtained via ``POST /access/ticket`` for passwords, or an
+``Authorization: PBSAPIToken TOKENID:TOKENSECRET`` header for API tokens.
 """
 
 from __future__ import annotations
@@ -32,7 +31,7 @@ def _q(value) -> str:
 
 
 class PbsClient:
-    """Ticket-authenticated PBS API client (login on demand)."""
+    """PBS API client with password tickets or direct API-token authentication."""
 
     def __init__(self, cfg: dict, timeout: float = 15,
                  http: requests.Session | None = None):
@@ -40,6 +39,7 @@ class PbsClient:
         self._port = int(cfg.get("port", PBS_PORT) or PBS_PORT)
         self._user = cfg.get("user", "root@pam")
         self._secret = cfg.get("token_value", "")
+        self._token_auth = "!" in self._user
         self._timeout = timeout
         self._base = f"https://{self._host}:{self._port}/api2/json"
         self._ticket: str = ""
@@ -67,7 +67,9 @@ class PbsClient:
     # ── auth ─────────────────────────────────────────────────────
 
     def login(self) -> None:
-        """Obtain a ticket (password or API-token secret as password)."""
+        """Obtain a password ticket; API tokens authenticate each request directly."""
+        if self._token_auth:
+            return
         try:
             resp = self._http.post(
                 f"{self._base}/access/ticket",
@@ -93,25 +95,30 @@ class PbsClient:
                 f"PBS auth failed: unparseable response (HTTP {resp.status_code})",
                 resp.status_code) from e
         data = payload.get("data") if isinstance(payload, dict) else None
-        data = data or {}
+        if not isinstance(data, dict):
+            raise PbsError("PBS auth failed: no ticket in response")
         ticket = data.get("ticket", "")
         csrf = data.get("CSRFPreventionToken", "")
-        if not ticket:
+        if not isinstance(ticket, str) or not ticket or not isinstance(csrf, str):
             raise PbsError("PBS auth failed: no ticket in response")
         self._ticket = ticket
         self._csrf = csrf
 
     def _headers(self) -> dict:
+        if self._token_auth:
+            return {"Authorization": f"PBSAPIToken {self._user}:{self._secret}"}
         return {"CSRFPreventionToken": self._csrf} if self._csrf else {}
 
     def _cookies(self) -> dict:
+        if self._token_auth:
+            return {}
         return {"PBSAuthCookie": self._ticket} if self._ticket else {}
 
     # ── request helpers ──────────────────────────────────────────
 
     def _request(self, method: str, path: str, params=None, data=None,
                  retried: bool = False):
-        if not self._ticket:
+        if not self._token_auth and not self._ticket:
             self.login()
         try:
             resp = self._http.request(
@@ -128,7 +135,7 @@ class PbsClient:
             raise PbsError(f"PBS timeout: {e}") from e
         except requests.exceptions.RequestException as e:
             raise PbsError(f"PBS connection failed: {e}") from e
-        if resp.status_code == 401 and not retried:
+        if resp.status_code == 401 and not retried and not self._token_auth:
             self._ticket = ""
             self._csrf = ""
             return self._request(method, path, params=params, data=data,
@@ -136,7 +143,8 @@ class PbsClient:
         if resp.status_code not in (200, 201):
             detail = ""
             try:
-                err = (resp.json() or {}).get("errors") or {}
+                payload = resp.json()
+                err = payload.get("errors") if isinstance(payload, dict) else None
                 detail = str(err) if err else ""
             except ValueError:
                 pass
@@ -144,9 +152,16 @@ class PbsClient:
                 f"PBS API error (HTTP {resp.status_code}) {path} {detail}".rstrip(),
                 resp.status_code)
         try:
-            return (resp.json() or {}).get("data")
-        except ValueError:
-            return None
+            payload = resp.json()
+        except ValueError as exc:
+            raise PbsError(
+                f"PBS API unparseable response (HTTP {resp.status_code}) {path}",
+                resp.status_code) from exc
+        if not isinstance(payload, dict):
+            raise PbsError(
+                f"PBS API unexpected response (HTTP {resp.status_code}) {path}",
+                resp.status_code)
+        return payload.get("data")
 
     def get(self, path: str, **params):
         return self._request("GET", path, params=params or None)
@@ -159,35 +174,47 @@ class PbsClient:
 
     # ── high-level endpoints ─────────────────────────────────────
 
+    def _object(self, path: str) -> dict:
+        data = self.get(path)
+        if not isinstance(data, dict):
+            raise PbsError(f"PBS API unexpected object response {path}", 200)
+        return data
+
+    def _list(self, path: str, **params) -> list[dict]:
+        data = self.get(path, **params)
+        if not isinstance(data, list) or any(not isinstance(d, dict) for d in data):
+            raise PbsError(f"PBS API unexpected list response {path}", 200)
+        return data
+
     def version(self) -> dict:
-        return self.get("/version") or {}
+        return self._object("/version")
 
     def nodes(self) -> list[dict]:
-        return self.get("/nodes") or []
+        return self._list("/nodes")
 
     def datastores(self) -> list[dict]:
         """Datastore configs (name, path, comment, ...)."""
-        return self.get("/config/datastore") or []
+        return self._list("/config/datastore")
 
     def datastore_status(self, store: str) -> dict:
-        return self.get(f"/admin/datastore/{_q(store)}/status") or {}
+        return self._object(f"/admin/datastore/{_q(store)}/status")
 
     def namespaces(self, store: str, parent: str = "") -> list[dict]:
         """Namespaces below ``parent`` (list of {ns, name?})."""
         params = {"parent": parent} if parent else None
-        return self.get(f"/admin/datastore/{_q(store)}/namespace",
-                        **(params or {})) or []
+        return self._list(f"/admin/datastore/{_q(store)}/namespace",
+                          **(params or {}))
 
     def snapshots(self, store: str, ns: str = "") -> list[dict]:
         params = {"ns": ns} if ns else None
-        return self.get(f"/admin/datastore/{_q(store)}/snapshots",
-                        **(params or {})) or []
+        return self._list(f"/admin/datastore/{_q(store)}/snapshots",
+                          **(params or {}))
 
     def jobs(self, kind: str) -> list[dict]:
         """List job configs: kind in sync/verify/prune."""
         if kind not in ("sync", "verify", "prune"):
             raise ValueError(f"unknown job kind: {kind!r}")
-        return self.get(f"/admin/{kind}") or []
+        return self._list(f"/admin/{kind}")
 
     def run_job(self, kind: str, job_id: str) -> str:
         """Start a job; return the confirmed UPID (audit 6.3.3 D16)."""
@@ -209,16 +236,19 @@ class PbsClient:
         duplicate the job).  Definitive HTTP errors (auth, permissions,
         validation) pass through unchanged — the start did not happen.
         """
-        had_ticket = bool(self._ticket)
+        # Authenticate before starting: a login failure is definitive; a
+        # failure after sending the start must not invite a duplicate retry.
+        if not self._token_auth and not self._ticket:
+            self.login()
         try:
             data = self.post(path)
         except PbsError as exc:
-            if had_ticket and exc.status_code == 0:
+            if exc.status_code in (0, 200, 201):
                 # transport-class failure with credentials in hand: the
                 # request itself was (or may have been) sent
                 raise PbsError(
                     "job start outcome unknown (the request was not "
-                    f"confirmed): {exc}", 0) from exc
+                    f"confirmed): {exc}", exc.status_code) from exc
             raise
         if isinstance(data, str) and data.strip():
             return data.strip()

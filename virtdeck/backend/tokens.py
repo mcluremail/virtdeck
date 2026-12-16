@@ -4,16 +4,17 @@ import logging
 
 from PySide6.QtCore import QObject, QRunnable, Signal
 
+from ..connection import PVE_PORT, api_base_url
 from ..plugins import create_provider
 from ..provider._session import _proxies
 from ..ui.i18n import tr
-from .core import PVE_PORT, _q, _sanitize_error, _suppress_ssl_warnings
+from .core import _q, _sanitize_error, _suppress_ssl_warnings
 
 logger = logging.getLogger(__name__)
 
-def _pve_ticket_auth(host, user, password, verify=False, proxy=None):
+def _pve_ticket_auth(host, user, password, verify=False, proxy=None, port=PVE_PORT):
     import requests as rq
-    url = f"https://{host}:{PVE_PORT}/api2/json/access/ticket"
+    url = f"{api_base_url(host, port)}/access/ticket"
     resp = rq.post(url, data={"username": user, "password": password},
                    verify=verify, timeout=15, allow_redirects=False,
                    proxies=_proxies(proxy))
@@ -23,7 +24,7 @@ def _pve_ticket_auth(host, user, password, verify=False, proxy=None):
         "ticket": data.get("ticket"),
         "csrf": data.get("CSRFPreventionToken"),
     }
-def create_admin_token(host, user, password, trust_ssl=False, proxy=None):
+def create_admin_token(host, user, password, trust_ssl=False, proxy=None, port=PVE_PORT):
     """Create an API token for the specified PVE user.
     The token is created on behalf of the user — PVE audit shows
     the real operator, and permissions match their roles.
@@ -50,7 +51,7 @@ def create_admin_token(host, user, password, trust_ssl=False, proxy=None):
     try:
         sess = None
         ticket_data = _pve_ticket_auth(host, user, password, verify=verify,
-                                       proxy=proxy)
+                                       proxy=proxy, port=port)
         ticket = ticket_data["ticket"]
         csrf = ticket_data["csrf"]
         sess = rq.Session()
@@ -70,7 +71,7 @@ def create_admin_token(host, user, password, trust_ssl=False, proxy=None):
         r = None
         for method in ("post", "put"):
             r = getattr(sess, method)(
-                f"https://{host}:{PVE_PORT}/api2/json/access/users/{_q(user)}/token/{_q(token_id)}",
+                f"{api_base_url(host, port)}/access/users/{_q(user)}/token/{_q(token_id)}",
                 data={"comment": "VirtDeck", "expire": 0, "privsep": 0},
                 timeout=15,
             )
@@ -94,7 +95,7 @@ def create_admin_token(host, user, password, trust_ssl=False, proxy=None):
         auth_header = f"PVEAPIToken={user}!{token_id}={token_value}"
         try:
             vr = rq.get(
-                f"https://{host}:{PVE_PORT}/api2/json/cluster/resources",
+                f"{api_base_url(host, port)}/cluster/resources",
                 headers={"Authorization": auth_header},
                 verify=verify, timeout=10, allow_redirects=False,
                 proxies=_proxies(proxy),
@@ -112,7 +113,7 @@ def create_admin_token(host, user, password, trust_ssl=False, proxy=None):
         cluster_info = None
         try:
             cr = rq.get(
-                f"https://{host}:{PVE_PORT}/api2/json/cluster/status",
+                f"{api_base_url(host, port)}/cluster/status",
                 headers={"Authorization": auth_header},
                 verify=verify, timeout=10, allow_redirects=False,
                 proxies=_proxies(proxy),
@@ -166,20 +167,21 @@ class TokenCreationSignals(QObject):
     finished = Signal()
 class TokenCreationWorker(QRunnable):
     """Creates the API token in a background thread without blocking the UI."""
-    def __init__(self, host, user, password, trust_ssl=False, proxy=None):
+    def __init__(self, host, user, password, trust_ssl=False, proxy=None, port=PVE_PORT):
         super().__init__()
         self.host = host
         self.user = user
         self.password = password
         self.trust_ssl = trust_ssl
         self.proxy = proxy
+        self.port = port
         self.signals = TokenCreationSignals()
 
     def run(self):
         try:
             result = create_admin_token(self.host, self.user, self.password,
                                         trust_ssl=self.trust_ssl,
-                                        proxy=self.proxy)
+                                        proxy=self.proxy, port=self.port)
             self.password = None
             if "error" in result:
                 try:

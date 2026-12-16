@@ -14,14 +14,14 @@ from urllib.parse import quote
 import urllib3
 from proxmoxer import ProxmoxAPI
 
+from ..connection import PVE_PORT as PVE_PORT
+from ..connection import pve_base_url, pve_port
 from ._errors import ProxmoxError, from_exception
 
 if TYPE_CHECKING:
     import requests
 
 logger = logging.getLogger(__name__)
-
-PVE_PORT = 8006
 
 _WARN_SUPPRESSED = False
 
@@ -106,6 +106,7 @@ class ProxmoxSession:
                 token_value=self.cfg["token_value"],
                 verify_ssl=_verify_ssl(self.cfg),
                 timeout=self.timeout,
+                port=pve_port(self.cfg),
                 proxies=_proxies(proxy),
             )
             if proxy:
@@ -170,4 +171,4 @@ class ProxmoxSession:
 
     @property
     def base_url(self) -> str:
-        return f"https://{self.cfg['host']}:{PVE_PORT}/api2/json"
+        return pve_base_url(self.cfg)

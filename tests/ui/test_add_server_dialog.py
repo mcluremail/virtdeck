@@ -43,6 +43,27 @@ class TestPorts:
         cfg = dialog.get_config()
         assert cfg["port"] == 8007
 
+    def test_pve_config_preserves_custom_port(self, dialog):
+        dialog.port_input.setText("8443")
+        dialog._on_token_ready({"user": "root@pam", "token_name": "t", "token_value": "s"})
+        assert dialog.get_config()["port"] == 8443
+
+    def test_pve_auth_worker_receives_custom_port(self, dialog, monkeypatch):
+        from unittest.mock import MagicMock
+
+        from virtdeck.ui import add_server_dialog as module
+
+        worker = MagicMock()
+        factory = MagicMock(return_value=worker)
+        monkeypatch.setattr(module, "TokenCreationWorker", factory)
+        monkeypatch.setattr(module, "QThreadPool", MagicMock())
+        dialog.host_input.setText("pve.example")
+        dialog.user_input.setText("root@pam")
+        dialog.pwd_input.setText("fake")
+        dialog.port_input.setText("8443")
+        dialog._on_auth()
+        assert factory.call_args.kwargs["port"] == 8443
+
 
 class TestTokenShowButton:
     def test_button_sized_to_content(self, dialog):

@@ -2,22 +2,17 @@
 # PyInstaller spec for Windows build of VirtDeck.
 # Usage: pyinstaller packaging/virtdeck-win.spec --noconfirm
 import os
+from PyInstaller.utils.hooks import collect_data_files
 
 # SPECPATH is the directory containing this spec file (packaging/).
 # Project root is one level up.
 _root = os.path.dirname(SPECPATH)
 
-block_cipher = None
-
 a = Analysis(
     [os.path.join(_root, 'virtdeck', '__main__.py')],
     pathex=[_root],
     binaries=[],
-    datas=[
-        (os.path.join(_root, 'virtdeck', 'ui', 'i18n', '*.json'), 'virtdeck/ui/i18n'),
-        (os.path.join(_root, 'virtdeck', 'ui', '*.svg'), 'virtdeck/ui'),
-        (os.path.join(_root, 'virtdeck', 'ui', 'brand_assets', '*.svg'), 'virtdeck/ui/brand_assets'),
-    ],
+    datas=collect_data_files('virtdeck'),
     hiddenimports=[
         'PySide6.QtCore',
         'PySide6.QtWidgets',
@@ -52,11 +47,10 @@ a = Analysis(
     hookspath=[],
     runtime_hooks=[],
     excludes=['pyqtgraph.opengl', 'OpenGL'],
-    cipher=block_cipher,
     noarchive=False,
 )
 
-pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
+pyz = PYZ(a.pure)
 
 exe = EXE(
     pyz,
@@ -75,7 +69,6 @@ exe = EXE(
 coll = COLLECT(
     exe,
     a.binaries,
-    a.zipfiles,
     a.datas,
     strip=False,
     upx=True,

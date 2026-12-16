@@ -7,15 +7,12 @@ import requests
 from PySide6.QtCore import QObject, QRunnable, Signal
 
 from ...backend import _suppress_ssl_warnings
+from ...connection import pve_base_url
 from ...plugins import create_provider
 from ...provider._session import build_requests_session
 from ..i18n import tr
 
 logger = logging.getLogger(__name__)
-
-# PVE API default port — keep in sync with backend.py
-PVE_PORT = 8006
-
 
 def _verify_ssl(cfg):
     """Return verify_ssl value for requests.
@@ -117,7 +114,7 @@ class StorageContentListWorker(QRunnable):
             auth_token = (f"PVEAPIToken={self.host_cfg['user']}!{self.host_cfg['token_name']}={self.host_cfg['token_value']}")
             headers = {"Authorization": auth_token}
             encoded_name = urllib.parse.quote(self.storage_name, safe='')
-            url = (f"https://{self.host_cfg['host']}:{PVE_PORT}/api2/json/"
+            url = (f"{pve_base_url(self.host_cfg)}/"
                    f"nodes/{self.node_name}/storage/{encoded_name}/content")
             resp = session.get(url, headers=headers, params={"content": self.content_type}, verify=_verify_ssl(self.host_cfg), timeout=60, allow_redirects=False)
             _check_response(resp)
@@ -164,7 +161,7 @@ class StorageBackupWorker(QRunnable):
             auth_token = (f"PVEAPIToken={self.host_cfg['user']}!{self.host_cfg['token_name']}={self.host_cfg['token_value']}")
             headers = {"Authorization": auth_token}
             encoded_name = urllib.parse.quote(self.storage_name, safe='')
-            url = (f"https://{self.host_cfg['host']}:{PVE_PORT}/api2/json/"
+            url = (f"{pve_base_url(self.host_cfg)}/"
                    f"nodes/{self.node_name}/storage/{encoded_name}/content")
             resp = session.get(url, headers=headers, params={"content": "backup"}, verify=_verify_ssl(self.host_cfg), timeout=60, allow_redirects=False)
             _check_response(resp)
@@ -207,7 +204,7 @@ class HostNetworkWorker(QRunnable):
                 f"{self.host_cfg['token_name']}={self.host_cfg['token_value']}"
             )
             headers = {"Authorization": auth_token}
-            url = (f"https://{self.host_cfg['host']}:{PVE_PORT}/api2/json/"
+            url = (f"{pve_base_url(self.host_cfg)}/"
                    f"nodes/{self.node_name}/network")
             resp = session.get(url, headers=headers, verify=_verify_ssl(self.host_cfg), timeout=10, allow_redirects=False)
             _check_response(resp)
@@ -250,7 +247,7 @@ class HostServicesWorker(QRunnable):
                 f"{self.host_cfg['token_name']}={self.host_cfg['token_value']}"
             )
             headers = {"Authorization": auth_token}
-            url = (f"https://{self.host_cfg['host']}:{PVE_PORT}/api2/json/"
+            url = (f"{pve_base_url(self.host_cfg)}/"
                    f"nodes/{self.node_name}/services")
             resp = session.get(url, headers=headers, verify=_verify_ssl(self.host_cfg), timeout=10, allow_redirects=False)
             _check_response(resp)
@@ -293,7 +290,7 @@ class HostDisksWorker(QRunnable):
                 f"{self.host_cfg['token_name']}={self.host_cfg['token_value']}"
             )
             headers = {"Authorization": auth_token}
-            url = (f"https://{self.host_cfg['host']}:{PVE_PORT}/api2/json/"
+            url = (f"{pve_base_url(self.host_cfg)}/"
                    f"nodes/{self.node_name}/disks/list")
             resp = session.get(url, headers=headers, verify=_verify_ssl(self.host_cfg), timeout=10, allow_redirects=False)
             _check_response(resp)
@@ -376,7 +373,7 @@ class HostSnapshotsWorker(QRunnable):
                 f"{self.host_cfg['token_name']}={self.host_cfg['token_value']}"
             )
             headers = {"Authorization": auth_token}
-            base = f"https://{self.host_cfg['host']}:{PVE_PORT}/api2/json"
+            base = pve_base_url(self.host_cfg)
             all_snapshots = []
             failed_vms = []  # {"vmid": int, "error": str} — unverified, not empty
             lock = threading.Lock()
@@ -481,7 +478,7 @@ class StorageDisksWorker(QRunnable):
                 f"{self.host_cfg['token_name']}={self.host_cfg['token_value']}"
             )
             headers = {"Authorization": auth_token}
-            base = f"https://{self.host_cfg['host']}:{PVE_PORT}/api2/json"
+            base = pve_base_url(self.host_cfg)
             prefix = self.storage_name + ":"
             disks = []
             failed_vms = []  # {"vmid": int, "error": str} — unverified
@@ -726,7 +723,7 @@ class HealthCheckWorker(QRunnable):
                 f"{self.host_cfg['token_name']}={self.host_cfg['token_value']}"
             )
             headers = {"Authorization": auth_token}
-            base = f"https://{self.host_cfg['host']}:{PVE_PORT}/api2/json"
+            base = pve_base_url(self.host_cfg)
 
             issues = []
             warnings = []

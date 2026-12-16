@@ -6,9 +6,10 @@ import threading
 
 from PySide6.QtCore import QObject, QRunnable, Signal
 
+from ..connection import PVE_PORT, api_base_url, pve_port
 from ..plugins import create_provider
 from ..ui.i18n import tr
-from .core import PVE_PORT, _cleanup_vv
+from .core import _cleanup_vv
 
 logger = logging.getLogger(__name__)
 
@@ -253,12 +254,12 @@ class NoVncWorker(QRunnable):
         self.signals = NoVncSignals()
 
     @staticmethod
-    def build_ws_url(host, node, vmid, vm_type, port, ticket):
-        """Builds the wss:// URL of the PVE websocket endpoint (API port 8006)."""
+    def build_ws_url(host, node, vmid, vm_type, port, ticket, api_port=PVE_PORT):
+        """Build the endpoint using distinct API and VNC proxy ports."""
         from urllib.parse import quote
         return (
-            f"wss://{quote(host, safe='')}:{PVE_PORT}"
-            f"/api2/json/nodes/{quote(str(node), safe='')}"
+            f"{api_base_url(host, api_port).replace('https:', 'wss:', 1)}"
+            f"/nodes/{quote(str(node), safe='')}"
             f"/{vm_type}/{quote(str(vmid), safe='')}"
             f"/vncwebsocket?port={int(port)}"
             f"&vncticket={quote(ticket, safe='')}"
@@ -294,7 +295,7 @@ class NoVncWorker(QRunnable):
                 raise RuntimeError(f"vncwebsocket: {e}") from e
             ws_url = self.build_ws_url(
                 self.host_cfg["host"], self.node_name, self.vmid,
-                self.vm_type, port, ticket
+                self.vm_type, port, ticket, api_port=pve_port(self.host_cfg)
             )
             try:
                 self.signals.ready.emit(ws_url, ticket)

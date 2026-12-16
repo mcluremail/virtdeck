@@ -341,6 +341,39 @@ def ticket_ok(monkeypatch):
 
 
 class TestCreateAdminToken:
+    def test_custom_port_applies_to_login_creation_and_verification(self, monkeypatch):
+        urls = []
+
+        def ticket(url, **kwargs):
+            urls.append(url)
+            return _resp(200, {"data": {"ticket": "T", "CSRFPreventionToken": "C"}})
+
+        class Session(FakeSession):
+            def post(self, url, **kwargs):
+                urls.append(url)
+                return super().post(url, **kwargs)
+
+        def get(url, **kwargs):
+            urls.append(url)
+            return _resp(200, {"data": []})
+
+        monkeypatch.setattr(requests, "post", ticket)
+        monkeypatch.setattr(requests, "Session", lambda: Session([
+            _resp(200, {"data": {"value": "fake"}})]))
+        monkeypatch.setattr(requests, "get", get)
+        result = backend.create_admin_token("pve.local", "root@pam", "fake", port=8443)
+        assert "error" not in result
+        assert len(urls) == 4
+        assert all(url.startswith("https://pve.local:8443/api2/json/") for url in urls)
+
+    def test_worker_forwards_custom_port(self, monkeypatch):
+        create = MagicMock(return_value={"token_name": "t", "token_value": "s"})
+        monkeypatch.setattr(backend.tokens, "create_admin_token", create)
+        worker = backend.TokenCreationWorker("pve.local", "u", "fake", port=8443)
+        worker.run()
+        assert create.call_args.kwargs["port"] == 8443
+        assert worker.password is None
+
     def test_success(self, ticket_ok, monkeypatch):
         fake = FakeSession([_resp(200, {"data": {"value": "UUID-123"}})])
         monkeypatch.setattr(requests, "Session", lambda: fake)
