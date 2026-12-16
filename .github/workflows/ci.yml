@@ -147,3 +147,19 @@ jobs:
 
       - name: Run release consistency checks
         run: python3 scripts/check_release.py
+
+  deb-build-preflight:
+    name: Debian Bookworm release build preflight
+    runs-on: ubuntu-latest
+    container: debian:bookworm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the same build dependencies as the release workflow
+        run: bash scripts/install_deb_build_deps.sh
+      - name: Align Debian package version with project metadata
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
+          sed -i "1s/.*/virtdeck (${version}-1) unstable; urgency=medium/" debian/changelog
+      - name: Build Debian package
+        run: dpkg-buildpackage -b --no-sign

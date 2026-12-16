@@ -10,16 +10,111 @@ on:
         description: 'Release version to build when dispatching from a branch'
         required: false
         type: string
+      source_ref:
+        description: 'Exact source tag to build (for example v3.2.0)'
+        required: false
+        type: string
+      artifact_run_id:
+        description: 'Reuse the immutable artifacts from a successful earlier run'
+        required: false
+        type: string
+      publish_packages:
+        description: 'Upload the selected artifacts to apt/rpm repositories and run install smoke checks'
+        required: false
+        type: boolean
+        default: true
 
 env:
   RELEASE_VERSION: ${{ inputs.version || github.ref_name }}
+  SOURCE_REF: ${{ inputs.source_ref || github.ref }}
+  ARTIFACT_RUN_ID: ${{ inputs.artifact_run_id || github.run_id }}
+
+concurrency:
+  group: ${{ inputs.version && format('release-v{0}', inputs.version) || format('release-{0}', github.ref_name) }}
+  cancel-in-progress: false
 
 jobs:
+  verify-source:
+    name: Verify release source and CI
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_REF }}
+          fetch-depth: 0
+      - name: Verify source tag and package versions
+        env:
+          VERSION: ${{ env.RELEASE_VERSION }}
+        run: |
+          set -euo pipefail
+          version="${VERSION#v}"
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "$VERSION" != "$version" ]]; then
+            echo "Pass version without the leading v (example: 3.2.0)"
+            exit 1
+          fi
+          [[ "$SOURCE_REF" == "refs/tags/v$version" || "$SOURCE_REF" == "v$version" ]]
+          [[ "$(git describe --tags --exact-match HEAD)" == "v$version" ]]
+          python - <<'PY'
+          import re, tomllib
+          from pathlib import Path
+          version = __import__('os').environ['VERSION'].removeprefix('v')
+          project = tomllib.loads(Path('pyproject.toml').read_text())['project']['version']
+          runtime = re.search(r'^__version__ = "([^"]+)"$', Path('virtdeck/__init__.py').read_text(), re.M).group(1)
+          lock = re.search(r'\[\[package\]\]\nname = "virtdeck"\nversion = "([^"]+)"', Path('uv.lock').read_text()).group(1)
+          assert {project, runtime, lock} == {version}, (version, project, runtime, lock)
+          print(f'Release source v{version} is consistent at {__import__("subprocess").check_output(["git", "rev-parse", "HEAD"], text=True).strip()}')
+          PY
+      - name: Wait for successful CI on exact source SHA
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          sha=$(git rev-parse HEAD)
+          for attempt in $(seq 1 90); do
+            runs=$(gh run list --repo "$REPO" --workflow ci.yml --commit "$sha" --limit 20 --json headSha,status,conclusion)
+            if jq -e --arg sha "$sha" 'any(.[]; .headSha == $sha and .status == "completed" and .conclusion == "success")' <<<"$runs" >/dev/null; then
+              echo "CI passed for $sha"
+              exit 0
+            fi
+            if jq -e --arg sha "$sha" 'any(.[]; .headSha == $sha and .status == "completed" and .conclusion == "failure")' <<<"$runs" >/dev/null; then
+              echo "CI failed for release source $sha"
+              exit 1
+            fi
+            echo "Waiting for CI on $sha ($attempt/90)"
+            sleep 30
+          done
+          echo "No successful CI run completed for $sha within 45 minutes"
+          exit 1
+      - name: Verify reusable artifact run, when selected
+        if: inputs.artifact_run_id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ inputs.artifact_run_id }}
+        run: |
+          set -euo pipefail
+          run=$(gh run view "$RUN_ID" --repo "$REPO" --json headSha,workflowName,jobs)
+          source_sha=$(git rev-parse HEAD)
+          [[ "$(jq -r .headSha <<<"$run")" == "$source_sha" ]]
+          [[ "$(jq -r .workflowName <<<"$run")" == "Release" ]]
+          for required in 'Build Python package' 'Build .deb package' 'Build .rpm package (fedora/43)' 'Build .rpm package (fedora/44)' 'Build Windows .zip' 'Build Windows .exe installer'; do
+            jq -e --arg name "$required" 'any(.jobs[]; .name == $name and .conclusion == "success")' <<<"$run" >/dev/null || { echo "Artifact source run lacks successful job: $required"; exit 1; }
+          done
+          echo "Artifacts will be reused from successful run $RUN_ID at $source_sha"
+
   build-python:
+    if: inputs.artifact_run_id == ''
+    needs: [verify-source]
     name: Build Python package
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_REF }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -30,14 +125,19 @@ jobs:
         with:
           name: python-dist
           path: dist/*
+          retention-days: 90
 
   build-deb:
+    if: inputs.artifact_run_id == ''
+    needs: [verify-source]
     name: Build .deb package
     runs-on: ubuntu-latest
     container:
       image: debian:bookworm
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_REF }}
       - name: Sync version (tag, else pyproject)
         run: |
           version="${RELEASE_VERSION#v}"
@@ -45,12 +145,7 @@ jobs:
           sed -i "1s/.*/virtdeck (${version}-1) unstable; urgency=medium/" debian/changelog
       - name: Install build deps
         run: |
-          apt-get update -qq
-          apt-get install -y -qq devscripts debhelper dh-python \
-            python3-all python3-setuptools python3-requests \
-            python3-pyqtgraph python3-cryptography python3-pip \
-            pybuild-plugin-pyproject
-          pip3 install --ignore-installed 'setuptools>=77' 'packaging>=24.2' 'PySide6<6.12' --break-system-packages
+          bash scripts/install_deb_build_deps.sh
       - name: Build .deb
         run: dpkg-buildpackage -b --no-sign
       - name: Copy .deb
@@ -61,8 +156,11 @@ jobs:
         with:
           name: deb-package
           path: artifacts/*.deb
+          retention-days: 90
 
   build-rpm:
+    if: inputs.artifact_run_id == ''
+    needs: [verify-source]
     name: Build .rpm package (fedora/${{ matrix.fc }})
     runs-on: ubuntu-latest
     strategy:
@@ -75,6 +173,8 @@ jobs:
       image: fedora:${{ matrix.fc }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_REF }}
       - name: Install build deps
         run: |
           dnf install -y -q rpm-build python3-devel python3-setuptools \
@@ -106,12 +206,17 @@ jobs:
         with:
           name: rpm-package-fc${{ matrix.fc }}
           path: artifacts/*.rpm
+          retention-days: 90
 
   build-windows:
+    if: inputs.artifact_run_id == ''
+    needs: [verify-source]
     name: Build Windows .zip
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_REF }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -128,12 +233,17 @@ jobs:
         with:
           name: windows-zip
           path: virtdeck-windows.zip
+          retention-days: 90
 
   build-windows-installer:
+    if: inputs.artifact_run_id == ''
+    needs: [verify-source]
     name: Build Windows .exe installer
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_REF }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -172,16 +282,23 @@ jobs:
         with:
           name: windows-installer
           path: virtdeck-*-setup.exe
+          retention-days: 90
 
   publish-repo:
     name: Publish packages to repo.mclure.ru
-    needs: [build-python, build-deb, build-rpm, build-windows, build-windows-installer]
+    if: always() && needs.verify-source.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.publish_packages) && (needs.build-python.result == 'success' || needs.build-python.result == 'skipped') && (needs.build-deb.result == 'success' || needs.build-deb.result == 'skipped') && (needs.build-rpm.result == 'success' || needs.build-rpm.result == 'skipped') && (needs.build-windows.result == 'success' || needs.build-windows.result == 'skipped') && (needs.build-windows-installer.result == 'success' || needs.build-windows-installer.result == 'skipped')
+    needs: [verify-source, build-python, build-deb, build-rpm, build-windows, build-windows-installer]
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
     steps:
       - uses: actions/download-artifact@v4
         with:
           pattern: '*'
           merge-multiple: true
+          run-id: ${{ env.ARTIFACT_RUN_ID }}
+          github-token: ${{ github.token }}
           path: upload/
       - name: Lay out upload tree (apt suites, rpm per fedora release)
         run: |
@@ -265,6 +382,7 @@ jobs:
 
   smoke-packages:
     name: "Smoke: install .deb / .rpm (${{ matrix.image }})"
+    if: always() && (github.event_name != 'workflow_dispatch' || inputs.publish_packages) && needs.publish-repo.result == 'success'
     needs: [publish-repo]
     runs-on: ubuntu-latest
     strategy:
@@ -286,6 +404,8 @@ jobs:
     container:
       image: ${{ matrix.image }}
     steps:
+      - name: Set expected version
+        run: echo "EXPECTED_VERSION=${RELEASE_VERSION#v}" >> "$GITHUB_ENV"
       - name: Install from repo.mclure.ru (apt / ${{ matrix.suite }})
         if: matrix.pkg == 'deb'
         run: |
@@ -299,7 +419,8 @@ jobs:
             > /etc/apt/sources.list.d/virtdeck.list
           apt-get update -qq
           DEBIAN_FRONTEND=noninteractive apt-get install -y -qq virtdeck
-          python3 -c "import PySide6.QtWebEngineWidgets; import virtdeck; print('deb smoke OK', virtdeck.__version__)"
+          test "$(dpkg-query -W -f='${Version}' virtdeck)" = "${EXPECTED_VERSION}-1"
+          EXPECTED_VERSION="$EXPECTED_VERSION" python3 -c "import os, PySide6.QtWebEngineWidgets, virtdeck; assert virtdeck.__version__ == os.environ['EXPECTED_VERSION']; print('deb smoke OK', virtdeck.__version__)"
       - name: Install from repo.mclure.ru (dnf / fedora ${{ matrix.suite }})
         if: matrix.pkg == 'rpm'
         run: |
@@ -313,30 +434,52 @@ jobs:
           gpgkey=https://repo.mclure.ru/KEY.gpg
           EOF
           dnf install -y virtdeck
-          python3 -c "from virtdeck import main; import virtdeck; print('rpm smoke OK', virtdeck.__version__)"
+          rpm_version=$(rpm -q --qf '%{VERSION}' virtdeck)
+          test "$rpm_version" = "$EXPECTED_VERSION"
+          EXPECTED_VERSION="$EXPECTED_VERSION" python3 -c "import os; from virtdeck import main; import virtdeck; assert virtdeck.__version__ == os.environ['EXPECTED_VERSION']; print('rpm smoke OK', virtdeck.__version__)"
 
   create-release:
     name: Create GitHub Release
-    if: startsWith(github.ref, 'refs/tags/v') || inputs.version != ''
-    needs: [build-python, build-deb, build-rpm, build-windows, build-windows-installer, smoke-packages]
+    if: always() && needs.verify-source.result == 'success' && (needs.build-python.result == 'success' || needs.build-python.result == 'skipped') && (needs.build-deb.result == 'success' || needs.build-deb.result == 'skipped') && (needs.build-rpm.result == 'success' || needs.build-rpm.result == 'skipped') && (needs.build-windows.result == 'success' || needs.build-windows.result == 'skipped') && (needs.build-windows-installer.result == 'success' || needs.build-windows-installer.result == 'skipped') && (needs.publish-repo.result == 'success' || needs.publish-repo.result == 'skipped') && (needs.smoke-packages.result == 'success' || needs.smoke-packages.result == 'skipped')
+    needs: [verify-source, build-python, build-deb, build-rpm, build-windows, build-windows-installer, publish-repo, smoke-packages]
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_REF }}
       - uses: actions/download-artifact@v4
         with:
           pattern: '*'
           merge-multiple: true
+          run-id: ${{ env.ARTIFACT_RUN_ID }}
+          github-token: ${{ github.token }}
           path: artifacts/
       - name: Generate checksums
         working-directory: artifacts
-        run: sha256sum * > checksums.txt
+        run: |
+          set -euo pipefail
+          version="${RELEASE_VERSION#v}"
+          [[ -f "virtdeck-${version}-py3-none-any.whl" ]]
+          [[ -f "virtdeck-${version}.tar.gz" ]]
+          [[ -f "virtdeck_${version}-1_all.deb" ]]
+          [[ -f "virtdeck-${version}-1.fc43.noarch.rpm" ]]
+          [[ -f "virtdeck-${version}-1.fc44.noarch.rpm" ]]
+          [[ -f "virtdeck-${version}-setup.exe" ]]
+          [[ -f virtdeck-windows.zip ]]
+          [[ "$(find . -maxdepth 1 -type f | wc -l)" -eq 7 ]]
+          printf 'tag=%s\nsource_sha=%s\nartifact_run_id=%s\n' \
+            "v${version}" "$(git rev-parse HEAD)" "$ARTIFACT_RUN_ID" > build-info.txt
+          sha256sum * > checksums.txt
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('v{0}', inputs.version) }}
           name: VirtDeck ${{ env.RELEASE_VERSION }}
+          draft: true
+          overwrite_files: true
           body: |
             ## VirtDeck ${{ env.RELEASE_VERSION }}
 
@@ -354,6 +497,7 @@ jobs:
 
             Debian 12 / 13, Ubuntu 24.04 / 26.04 — from the package repository (PySide6 comes from there too, no pip needed):
             ```
+            sudo install -d /etc/apt/keyrings
             curl -fsSL https://repo.mclure.ru/KEY.gpg | sudo gpg --dearmor -o /etc/apt/keyrings/virtdeck.gpg
             echo "deb [signed-by=/etc/apt/keyrings/virtdeck.gpg] https://repo.mclure.ru/apt bookworm main" | sudo tee /etc/apt/sources.list.d/virtdeck.list
             sudo apt update && sudo apt install virtdeck

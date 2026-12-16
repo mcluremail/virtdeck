@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+**Internal**
+- Gate release builds on successful CI for the exact source tag; preflight Debian builds with the same Bookworm dependencies as release.
+- Record source SHA and artifact run ID in signed release provenance, allow exact-SHA artifact reuse, and finalize draft releases idempotently.
+- Verify installed apt/rpm versions in smoke jobs and serialize release workflows by version.
+
 ## v3.1.3 — reliable uploads, PBS authentication and packaged resources
 
 **Bug fixes**

@@ -84,10 +84,16 @@
    `check_release.py`: он должен быть зелёным ДО тега, а не после.
 7. **Гейты**: `.venv/bin/ruff check virtdeck tests &&
    .venv/bin/pytest -q` и `python3 scripts/check_release.py` — зелёные.
+   Полный CI должен завершиться успешно именно на SHA release-коммита ДО тега.
+   В CI также собирается Debian Bookworm-пакет скриптом
+   `scripts/install_deb_build_deps.sh`; тот же скрипт использует release workflow.
+   Он проверяет точную систему и build-зависимости до публикации.
    Smoke: `grep -rn "3\.0\.[0-9]" README.md`
    — не осталось старых упоминаний версии там, где ожидается новая.
 8. **Коммит** `release: vX.Y.Z — <заголовок>` (по явной команде, как всегда).
-9. **Тег** `vX.Y.Z` на релизный коммит.
+9. **Тег** `vX.Y.Z` на release-коммит и push тега. Release workflow повторно
+   проверит успешный CI именно для commit тега и согласованность всех трёх версий.
+   Не запускайте workflow с ветки без `source_ref=vX.Y.Z`.
 
 ## Точка аудита перед релизом
 
@@ -96,37 +102,43 @@
 `audit/<дата>`, исправления — отдельным коммитом до релизного. Пример
 последовательности: `... → аудит-коммит (тег audit/2026-09-10) → release-коммит (тег v2.13.0)`.
 
-## После создания GitHub-релиза (обязательные шаги)
+## Сборка, повтор и финализация релиза
 
-`release.yml` создаёт релиз с шаблонным телом и не подписывает артефакты.
-Оба пробела закрываются сразу после зелёного прогона:
+Push тега запускает `release.yml`: он собирает артефакты один раз, публикует deb/rpm,
+проверяет установку и создаёт **черновик** GitHub Release с checksums и `build-info.txt`.
+Файл build-info связывает tag, source SHA и run ID артефактов; он включён в checksum
+manifest и подписывается вместе с пакетами. Release остаётся черновиком до проверки
+описания и подписей.
 
-1. **Тело релиза** — boilerplate не показывает пользователю, что пофикшено.
-   Заменить заглушку «What changed» секцией этой версии из CHANGELOG.md
-   (для аудитных багфикс-релизов достаточно 2–5 пунктов «Fixed: …»; путь
-   `gh release edit vX.Y.Z --notes-file <file>`). Инсталляционная часть тела
-   поддерживается в актуальном составе платформ (Debian/Ubuntu/Fedora-версии,
-   отпечаток ключа).
-2. **Подписи .asc для артефактов** — checksums.txt защищает только от битой
-   загрузки; подпись тем же ключом, что и репозиторий, защищает от подмены.
-   Приватный ключ подписи НЕ покидает сервер repo.mclure.ru, поэтому подпись
-   делается там:
-   ```
-   # Уроки v3.1.0/v3.1.1: локального rsync нет (scp); серверный /tmp —
-   # tmpfs 450M, стейджинг подписей там не вмещается — работаем в /home/taurus.
-   gh release download vX.Y.Z -D /tmp/opencode/rel -R mcluremail/virtdeck   # локально
-   ssh repo.mclure.ru 'mkdir -p /home/taurus/rel-vX.Y.Z'
-   scp -q /tmp/opencode/rel/* repo.mclure.ru:/home/taurus/rel-vX.Y.Z/
-   ssh repo.mclure.ru 'sudo -n sh -c "cd /home/taurus/rel-vX.Y.Z && for f in *; do gpg --batch --yes --armor --detach-sign --local-user 117DEABD3EA48810B219BA6B401F700FB97DE8B8 \$f; done"'
-   scp -q 'repo.mclure.ru:/home/taurus/rel-vX.Y.Z/*.asc' /tmp/opencode/rel/
-   gh release upload vX.Y.Z /tmp/opencode/rel/*.asc --clobber -R mcluremail/virtdeck
-   ssh repo.mclure.ru 'rm -rf /home/taurus/rel-vX.Y.Z'             # убрать за собой
-   ```
-   Пользователь проверяет: `gpg --verify <файл>.asc <файл>` против ключа,
-   отпечаток которого сверен с README/сайтом/repo-корнем.
-3. **Тело v3.0.2 было исправлено задним числом** (2026-10-12) — «Fixed: …»
-   добавлены; при просмотре старых релизов учитывать, что до этой даты тело
-   было boilerplate.
+Финализировать черновик и, при наличии подготовленного внешнего checkout сайта,
+развернуть сайт одной командой:
+
+```sh
+python3 scripts/finalize_release.py vX.Y.Z --site-dir /path/to/site-checkout
+```
+
+Скрипт проверяет manifest и source SHA против удалённого тега, импортирует ключ с
+ожидаемым отпечатком, проверяет подписи, подписывает на сервере только при их
+отсутствии, загружает `.asc`, формирует release notes из CHANGELOG, публикует
+релиз и затем проверяет/развёртывает внешний сайт. Приватный ключ не покидает
+сервер. Можно опустить `--site-dir`, если сайт завершается отдельным шагом.
+Повторный вызов для уже опубликованного релиза проверяет подписи и может продолжить
+неудачный деплой сайта без пересборки.
+
+Если этап сборки или подписания прервался, повторное использование артефактов
+должно указывать run ID успешной сборки с тем же source SHA. Workflow проверит
+успешные build jobs и точное совпадение SHA. Для повторного создания черновика без
+повторной публикации пакетов:
+
+```sh
+gh workflow run release.yml -R mcluremail/virtdeck --ref main \
+  -f version=X.Y.Z -f source_ref=vX.Y.Z \
+  -f artifact_run_id=RUN_ID -f publish_packages=false
+```
+
+Не повторяйте сборку только ради исправления текста или загрузки подписей:
+используйте тот же run ID. Повторная отправка пакетов разрешена только осознанно
+через `publish_packages=true`; серверный apt/rpm каталог append-only.
 
 ## Обзор платформ (раз в полгода, перед очередным релизом)
 
@@ -155,10 +167,12 @@
 
 ## Публикация в пакетный репозиторий (repo.mclure.ru)
 
-После пуша тега конвейер `release.yml` работает так: сборка артефактов →
-`publish-repo` (rsync .deb/.rpm в `/srv/repo/incoming/` по deploy-ключу) →
-smoke-гейт, который ставит virtdeck из репозитория как пользователь
-(apt: noble/resolute, dnf: fedora/43 и fedora/44) → create-release. Репозиторий
+После пуша тега конвейер `release.yml` проверяет CI exact SHA → сборка артефактов
+один раз → `publish-repo` (rsync .deb/.rpm в `/srv/repo/incoming/` по deploy-ключу)
+→ smoke-гейт, который устанавливает и сверяет точную версию virtdeck из репозитория
+(apt: noble/resolute, dnf: fedora/43 и fedora/44) → draft GitHub Release.
+Подпись и публикация черновика выполняются `scripts/finalize_release.py`.
+Репозиторий
 предоставляет то, чего нет в архивах дистрибутивов: PySide6 (полный,
 включая WebEngine, сконвертирован из официального wheel; для deb-сьютов —
 bookworm/noble/trixie/resolute) и proxmoxer (rpm, собранный на том же релизе
@@ -195,10 +209,13 @@ requirements совпадали; fedora/43 и fedora/44).
 - [ ] **Сайт: версия и установочные блоки синхронизированы с README, деплой выполнен, live-проверка**
 - [ ] pyproject.toml + `__init__.py` + `uv lock` — версия согласована
 - [ ] `ruff check` + `pytest -q` + `scripts/check_release.py` зелёные
+- [ ] полный CI и Debian Bookworm build preflight успешны на SHA релизного тега
+- [ ] release workflow записал build-info с source SHA/run ID; пакетные smoke сверили точную версию
 - [ ] аудит дельты закрыт (тег `audit/<дата>` раньше релизного коммита)
 - [ ] тег `vX.Y.Z` на релизный коммит
-- [ ] push коммитов и тегов — по явной команде пользователя
-- [ ] **после релиза: тело = секция CHANGELOG («Fixed: …»), .asc-подписи загружены**
+- [ ] draft создан с checksums; все артефакты и build-info подписаны, подписи проверены
+- [ ] **release notes сверены с CHANGELOG; черновик опубликован через finalize_release.py**
+- [ ] сайт синхронизирован, ссылки и live-файлы проверены после публикации
 
 ## История
 
@@ -207,7 +224,8 @@ requirements совпадали; fedora/43 и fedora/44).
   Для Debian Bookworm вместе с setuptools ≥77 необходим `packaging>=24.2`
   (SPDX license metadata). Повторный выпуск после исправления workflow запускали
   `gh workflow run release.yml --ref main -f version=3.1.3 -R mcluremail/virtdeck`;
-  version передаётся без `v`, action создания Release получает явный `tag_name`.
+  version передаётся без `v`, source ref обязан быть тегом, action создания
+  Release получает явный `tag_name`.
   Тег сохранён на `44bbb01`, артефакты собраны из `0abed4a`; код приложения
   между ними не менялся. При повторе опубликованного релиза необходимо заново
   сверить checksums и подписи; повторная сборка может изменить байты артефактов.
