@@ -7,6 +7,16 @@
 приложения — в [ARCHITECTURE.md](ARCHITECTURE.md), карта документов —
 в [docs/README.md](docs/README.md).
 
+## v3.1.3 — Надёжность API и пакетов ✅ (выпущено в v3.1.3)
+
+- ✅ Полная потоковая загрузка ISO с Content-Length и ограниченной памятью.
+- ✅ PBS API-token, проверка формы ответов и явный unknown при неподтверждённом запуске.
+- ✅ Нестандартный PVE-порт применяется во всех API/console-путях.
+- ✅ Ресурсы wheel/Windows bundle, общий light/dark icon pack и 24 px toolbar.
+- ✅ Storage metric cards, Windows font metrics/QSS и UTF-8 fixtures.
+- ✅ Python 3.10–3.14 / Qt 6.11.3, locked- и пакетные проверки;
+  ограничение `<6.12` сохранено по результатам декабрьского аудита.
+
 ## v2.13 — Стабилизация (последний 2.x) ✅ (выпущено в v2.13.0)
 - ✅ B12a/B12b: cluster join и create через UI (`POST /cluster/config[/join]`)
 - ✅ B4 завершение: CRUD storage-определений (`/storage`), Copy volume
