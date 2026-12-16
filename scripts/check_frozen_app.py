@@ -45,9 +45,17 @@ with tempfile.TemporaryDirectory(prefix="virtdeck-frozen-") as directory:
             if not user32.SendMessageTimeoutW(window, 0, 0, 0, 2, 3000,
                                               ctypes.byref(result)):
                 raise SystemExit("Bundled app main window is unresponsive")
-            user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT,
-                                           wintypes.WPARAM, wintypes.LPARAM]
-            user32.PostMessageW(window, 0x0010, 0, 0)  # WM_CLOSE: normal Qt teardown
+            # WM_CLOSE intentionally minimizes to the tray. Use the app's
+            # Ctrl+Q action to exercise its actual exit path instead.
+            user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+            if not user32.SetForegroundWindow(window):
+                raise SystemExit("Could not focus bundled app for Ctrl+Q")
+            user32.keybd_event.argtypes = [wintypes.BYTE, wintypes.BYTE,
+                                          wintypes.DWORD, ctypes.c_size_t]
+            user32.keybd_event(0x11, 0, 0, 0)  # Ctrl down
+            user32.keybd_event(0x51, 0, 0, 0)  # Q down
+            user32.keybd_event(0x51, 0, 2, 0)  # Q up
+            user32.keybd_event(0x11, 0, 2, 0)  # Ctrl up
             if process.wait(timeout=15) != 0:
                 raise SystemExit("Bundled app failed during normal shutdown")
             print("Bundled main window is visible, responsive, and closes normally")

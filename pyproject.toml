@@ -26,9 +26,10 @@ classifiers = [
 ]
 requires-python = ">=3.10"
 dependencies = [
-    # 6.12.0 corrupts refcounts on widget teardown; validate subsequent
-    # releases with the Linux/Windows Python and Qt matrix in CI.
-    "PySide6>=6.5,!=6.12.0",
+    # 6.12.0 corrupts refcounts on widget teardown. 6.12.1 also segfaulted
+    # during repeated theme tests on Linux/Python 3.13 (December audit).
+    # Keep new Qt versions in the experimental CI matrix before lifting.
+    "PySide6>=6.5,<6.12",
     "proxmoxer>=2.0",
     "requests>=2.32.0",
     "urllib3>=1.26",

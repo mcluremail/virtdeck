@@ -36,11 +36,12 @@ jobs:
     name: Tests (${{ matrix.os }}, Python ${{ matrix.python-version }}, Qt ${{ matrix.qt }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    continue-on-error: ${{ matrix.qt == '6.12.1' }}
     strategy:
       fail-fast: false
       matrix:
         python-version: ['3.10', '3.11', '3.12', '3.13', '3.14']
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-24.04, windows-latest]
         qt: ['6.11.3', '6.12.1']
     steps:
       - uses: actions/checkout@v4
@@ -57,9 +58,13 @@ jobs:
           sudo apt-get install -y -qq libegl1 libgl1
 
       - name: Install project with test dependencies
-        run: python -m pip install -e ".[dev,novnc]" "PySide6==${{ matrix.qt }}" build
+        run: python -m pip install -e ".[dev,novnc]" build
+
+      - name: Select Qt version (6.12.1 is an unsupported experimental probe)
+        run: python -m pip install "PySide6==${{ matrix.qt }}"
 
       - name: Check dependency consistency
+        if: matrix.qt != '6.12.1'
         run: python -m pip check
 
       - name: Record resolved dependencies
@@ -86,6 +91,36 @@ jobs:
         with:
           name: results-${{ matrix.os }}-py${{ matrix.python-version }}-qt${{ matrix.qt }}
           path: test-results.xml
+
+  locked:
+    name: Locked dependencies (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Install Linux Qt libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libegl1 libgl1
+      - run: python -m pip install uv
+      - run: uv sync --locked --extra dev --extra novnc
+      - name: Run locked suite
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: uv run --locked python -m pytest -q --junitxml=locked-results.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: locked-results-${{ matrix.os }}
+          path: locked-results.xml
 
   release-checks:
     # Documentation/release consistency: install-command versions, CI matrix

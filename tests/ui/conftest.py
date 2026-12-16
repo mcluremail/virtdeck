@@ -40,9 +40,9 @@ def pytest_runtest_teardown(item):
     Known upstream limitation: PySide6/shiboken 6.12.0 corrupts python
     refcounts when this drain destroys pytest-qt-tracked widget trees
     (flaky fatal ``bool_dealloc`` at interpreter shutdown; confirmed by
-    bisection on 2026-10-12). That release is excluded in pyproject.toml.
-    CI covers both 6.11.3 and 6.12.1 across the supported Python versions
-    on Linux and Windows, including repeated widget teardown runs.
+    bisection on 2026-10-12). The December compatibility matrix also
+    found a 6.12.1 SIGSEGV while re-theming on Linux/Python 3.13. Keep
+    the <6.12 cap; CI probes 6.12.1 separately as experimental coverage.
     """
     result = yield
     if QCoreApplication.instance() is None:

@@ -10,7 +10,7 @@
 - Windows bundles include the icon pack and noVNC resources and use the current PyInstaller spec format.
 
 **Compatibility**
-- Refresh the dependency lock and test PySide6 6.11.3 / 6.12.1 on Linux and Windows with Python 3.10–3.14. Keep the known-broken 6.12.0 release excluded.
+- Refresh the dependency lock and test PySide6 6.11.3 on Linux and Windows with Python 3.10–3.14. Keep `<6.12`: the experimental 6.12.1 matrix found a SIGSEGV during repeated theme tests on Linux/Python 3.13 despite a passing full suite.
 - Add build and resource smoke checks for Debian 12/13, Ubuntu 24.04/26.04, Fedora 43/44 and the Windows bundle; these checks do not publish packages.
 - Use SPDX license metadata supported by modern setuptools and the Qt alignment enum overload.
 
